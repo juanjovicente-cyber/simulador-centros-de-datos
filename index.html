@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulador de centros de datos</title>
+<meta name="claude:search" content="Simulador didáctico en primera persona de la infraestructura eléctrica de un centro de datos (CPD). Se recorre en 3D un centro de transformación, cuadro general, SAI y baterías, grupo electrógeno, sala de racks y almacén de residuos, con equipos fotorrealistas, personal del centro y bocadillos con figuras del manual. Hay que equiparse con los EPI de cada sala. Incluye misiones por bloques, una práctica interactiva de consignación dentro de un cuadro eléctrico, una caza de riesgos y una evaluación final con puntuación. Estilo videojuego de formación técnica, en español.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Plan: mundo único oscuro de sala técnica. Vista 3D a pantalla completa; HUD en las esquinas; bocadillo abajo al centro. */
+:root{color-scheme:dark;--bg:#0e151c;--panel:#17222c;--panel2:#1f2d39;--line:#31424f;--ink:#e8eef2;--mut:#9fb0bc;
+--sig:#f2c230;--info:#56c7dc;--ok:#45d08c;--bad:#f0625d;--disp:"Barlow Condensed","Arial Narrow",sans-serif;--body:"IBM Plex Sans",system-ui,sans-serif}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:400 15px/1.5 var(--body);overflow:hidden}
+h1,h2,h3{font-family:var(--disp);font-weight:600;letter-spacing:.02em;text-wrap:balance;margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:2px solid var(--sig);outline-offset:2px}
+.btn{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:8px 14px}
+.btn:hover{border-color:var(--info)}
+.btn.pri{background:var(--sig);color:#1b1500;border-color:var(--sig);font-weight:600}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#brim{position:fixed;left:-10%;right:-10%;top:-12.5vh;height:16vh;border-radius:0 0 50% 50%;background:linear-gradient(#0b0d0f,#1c2126);box-shadow:0 6px 22px #000a;pointer-events:none;display:none}
+#visor{position:fixed;inset:0;pointer-events:none;display:none;background:radial-gradient(ellipse at 50% 50%,#b9ffd500 60%,#8fe0b226 100%)}
+#cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff9;pointer-events:none}
+</style>
+<canvas id="view" aria-label="Vista 3D del centro de datos"></canvas>
+<div id="cross"></div>
+<div id="visor"></div><div id="brim"></div>
+
+<style>
+#top{position:fixed;left:12px;right:12px;top:10px;display:flex;gap:10px;align-items:flex-start;pointer-events:none;flex-wrap:wrap}
+#top>*{pointer-events:auto}
+.chip{background:#17222ce6;border:1px solid var(--line);border-radius:6px;padding:6px 12px;display:flex;gap:8px;align-items:center}
+.chip b{font-family:var(--disp);font-size:18px;font-weight:600;letter-spacing:.03em}
+.chip small{color:var(--mut)}
+#zona b{color:var(--sig)}
+#top select{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:7px 8px;font:inherit}
+.sp{flex:1}
+</style>
+<div id="top">
+  <div class="chip" id="zona"><small>Zona</small><b id="zonaN">Pasillo técnico</b></div>
+  <div class="chip"><small id="modoL">Exploración</small><b id="modoV">0 / 0 puntos</b></div>
+  <span class="sp"></span>
+  <select id="ira" aria-label="Ir a una zona"><option value="">Ir a…</option></select>
+  <button class="btn" id="bEpi">EPI</button>
+  <button class="btn" id="bLista">Puntos de la zona</button>
+  <button class="btn" id="bMenu">Menú</button>
+</div>
+
+<style>
+#mis{position:fixed;right:12px;top:64px;width:min(300px,calc(100vw - 24px));max-height:46vh;overflow:auto;background:#17222ce6;border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:none}
+#mis h3{font-size:19px;color:var(--sig)}
+#mis ol{margin:6px 0 0;padding-left:22px;font-size:13.5px;color:var(--mut)}
+#mis li{margin:3px 0}
+#mis li.done{color:var(--ok);text-decoration:line-through}
+#mis li.cur{color:var(--ink);font-weight:600}
+#epibar{position:fixed;left:12px;bottom:148px;display:flex;gap:4px;background:#17222ce6;border:1px solid var(--line);border-radius:20px;padding:4px 6px}
+#mini{position:fixed;left:12px;bottom:12px;border:1px solid var(--line);border-radius:8px;background:#0e151ccc}
+#hint{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:#17222ce6;border:1px solid var(--line);border-radius:6px;padding:6px 14px;font-size:13.5px;color:var(--mut);max-width:calc(100vw - 280px);text-align:center}
+#hint b{color:var(--info)}
+#toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--sig);border-left-width:5px;border-radius:6px;padding:9px 16px;max-width:min(560px,calc(100vw - 32px));display:none;font-size:14px}
+#pad{position:fixed;right:14px;bottom:14px;display:none;grid-template-columns:repeat(3,48px);gap:6px}
+#pad button{height:48px;background:#1f2d39d9;border:1px solid var(--line);border-radius:8px;font-size:20px;touch-action:none;user-select:none}
+@media (pointer:coarse){#pad{display:grid}}
+@media (max-width:720px){#mini{width:150px;height:auto}#epibar{bottom:100px}#mis{top:auto;bottom:158px;left:12px;right:12px;width:auto;max-height:19vh}
+#hint{left:12px;right:12px;transform:none;bottom:104px;max-width:none}#toast{top:176px}
+#top{gap:6px}.chip{padding:4px 8px}.chip b{font-size:15px}#top .btn,#top select{padding:5px 8px;font-size:13px}.sp{display:none}}
+</style>
+<aside id="mis" aria-live="polite"><h3 id="misT"></h3><ol id="misL"></ol></aside>
+<div id="epibar" aria-label="EPI que llevas puestos"></div>
+<canvas id="mini" width="230" height="128" aria-label="Plano de situación"></canvas>
+<div id="hint">Arrastra para mirar · <b>W A S D</b> o flechas para moverte · <b>E</b> o clic para abrir un punto</div>
+<div id="toast" role="status"></div>
+<div id="pad" aria-label="Controles táctiles">
+  <span></span><button data-k="KeyW" aria-label="Avanzar">▲</button><span></span>
+  <button data-k="ArrowLeft" aria-label="Girar a la izquierda">⟲</button><button data-k="KeyS" aria-label="Retroceder">▼</button><button data-k="ArrowRight" aria-label="Girar a la derecha">⟳</button>
+</div>
+
+<style>
+#dlg{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);width:min(680px,calc(100vw - 24px));max-height:min(74vh,640px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--info);border-radius:10px;padding:16px 18px 14px;display:none;box-shadow:0 12px 40px #000a}
+#dlg.q{border-top-color:var(--sig)}
+#dTag{font-size:12.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.08em}
+#dT{font-size:27px;line-height:1.15;margin:2px 0 8px}
+#dB p{margin:0 0 8px;max-width:65ch}
+.note{border-left:3px solid var(--ok);background:#45d08c14;padding:7px 10px;margin:8px 0;font-size:14px;border-radius:0 6px 6px 0}
+.note.err{border-color:var(--bad);background:#f0625d14}
+.note.mis{border-color:var(--sig);background:#f2c23014}
+.note b{font-family:var(--disp);font-size:16px;letter-spacing:.03em;display:block}
+#dO{display:grid;gap:8px;margin:10px 0 4px}
+#dO button{text-align:left;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:9px 12px}
+#dO button:hover:not(:disabled){border-color:var(--sig)}
+#dO button.ok{border-color:var(--ok);background:#45d08c22}
+#dO button.no{border-color:var(--bad);background:#f0625d1f}
+#dO button.sel{border-color:var(--info);background:#56c7dc22}
+#dO button .n{display:inline-block;min-width:22px;font-family:var(--disp);font-weight:700;color:var(--sig)}
+#dFb{font-size:14px;margin:6px 0;min-height:1px}
+#dF{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px}
+#dlg.wide{width:min(1060px,calc(100vw - 24px));max-height:calc(100% - 34px);bottom:14px}
+.fig{margin:0 0 10px;background:#fff;border-radius:6px;overflow:hidden;border:1px solid var(--line)}
+.fig img{display:block;width:100%;max-height:300px;object-fit:contain;background:#fff}
+.fig figcaption{background:var(--panel2);color:var(--mut);font-size:12px;padding:3px 10px}
+.who{color:var(--sig);font-family:var(--disp);font-size:17px;letter-spacing:.04em;text-transform:uppercase}
+.say{border-left:3px solid var(--line);padding-left:12px}
+.epiwrap{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:14px;align-items:start}
+.epilist{display:grid;gap:6px}
+.epirow{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+.epirow.on{border-color:var(--info)}
+.epirow b{display:block;font-family:var(--disp);font-size:18px;font-weight:600;letter-spacing:.02em}
+.epirow span{display:block;font-size:12.5px;color:var(--mut);line-height:1.35}
+.episide img{display:block;width:100%;border-radius:6px;border:1px solid var(--line)}
+.acc{margin-top:10px;font-size:12.5px;color:var(--mut);display:grid;gap:3px}
+.acc b{color:var(--ink);font-family:var(--disp);font-size:16px;font-weight:600}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.on{background:var(--info);border-color:var(--info);color:#06222a;font-weight:600}
+.pwrap{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(210px,1fr);gap:12px;align-items:start}
+.pview svg{display:block;width:100%;height:auto;border-radius:6px;font-family:var(--body)}
+.pview .hit{cursor:pointer}.pview .hit:hover{filter:brightness(1.12)}
+.pview text{text-anchor:middle;fill:#16191b;font-size:9px}
+.pview .t7{font-size:7px}.pview .t7r{font-size:6.6px;fill:#b3261e;font-weight:700}.pview .t8{font-size:8px}.pview .t9b,.pview .t11b,.pview .t14b{font-weight:700}
+.pview .t11,.pview .t11b{font-size:11.5px}.pview .t14b{font-size:15px}.pview .t9w{fill:#e8eef2}.pview .t11w{fill:#fff;font-size:12px;font-weight:700}.pview .lcd{fill:#d9f4ff;font-size:12px;font-family:monospace}
+.ptools{display:grid;gap:5px}.ptools .btn{text-align:left;padding:6px 10px;font-size:13.5px}
+.pread{display:flex;justify-content:space-between;align-items:center;background:#0c1a12;border:2px solid #2a3a30;border-radius:6px;padding:4px 12px;margin:8px 0}
+.pread b{font:700 24px monospace;color:#6dff9c}.pread small{color:var(--mut)}
+.pstg{margin:0 0 6px;padding-left:22px;font-size:13px;color:var(--mut)}.pstg li.done{color:var(--ok)}.pstg li.done::marker{content:"✓  "}
+@media (max-width:760px){.epiwrap,.pwrap{grid-template-columns:1fr}.episide img{display:none}}
+</style>
+<section id="dlg" role="dialog" aria-labelledby="dT">
+  <div id="dTag"></div><h2 id="dT"></h2><div id="dB"></div><div id="dO"></div><div id="dFb" aria-live="polite"></div><div id="dF"></div>
+</section>
+
+<style>
+#menu{position:fixed;inset:0;background:linear-gradient(180deg,#0e151cf2,#0e151ce0);overflow:auto;padding:28px 16px 40px;display:block}
+#menu .in{max-width:980px;margin:0 auto}
+#menu h1{font-size:clamp(34px,6vw,54px);line-height:1}
+#menu h1 span{color:var(--sig)}
+#menu .sub{color:var(--mut);max-width:65ch;margin:8px 0 18px}
+.strip{height:8px;border-radius:2px;background:repeating-linear-gradient(135deg,var(--sig) 0 14px,#1b1500 14px 28px);margin:0 0 18px;max-width:220px}
+#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:6px;text-align:left}
+.card:hover{border-color:var(--sig)}
+.card .k{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--info)}
+.card h3{font-size:23px}
+.card p{margin:0;color:var(--mut);font-size:14px;flex:1}
+.card .best{font-size:13px;color:var(--ok);font-variant-numeric:tabular-nums}
+.card.free{border-style:dashed}
+.card.saf{border-left:4px solid var(--sig)}.card.saf .k{color:var(--sig)}
+#menu .foot{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:18px;font-size:13.5px;color:var(--mut)}
+#menu .foot div{border-top:1px solid var(--line);padding-top:10px}
+#menu .foot b{color:var(--ink)}
+</style>
+<section id="menu">
+  <div class="in">
+    <div class="strip"></div>
+    <h1>Simulador de <span>centros de datos</span></h1>
+    <p class="sub">Infraestructura eléctrica de un CPD docente. Equípate en la taquilla, recorre las salas en primera persona, habla con el personal y abre los bocadillos de cada equipo, con las figuras del manual. Resuelve las misiones de los cinco bloques y las dos prácticas de seguridad.</p>
+    <div id="cards"></div>
+    <div class="foot">
+      <div><b>Controles.</b> Arrastra para mirar. W A S D o flechas para moverte. E, Intro o clic sobre un marcador para abrir su bocadillo o hablar con una persona. El botón EPI muestra lo que llevas puesto. Esc lo cierra. En móvil, usa los botones de la esquina.</div>
+      <div><b>Uso didáctico.</b> Los datos son supuestos de aula del temario. El simulador no sustituye planos, procedimientos, autorizaciones ni formación práctica, y no describe maniobras de una instalación real.</div>
+      <div><b>Progreso.</b> La mejor nota de cada misión y los EPI que llevas se guardan solo en este navegador. <button class="btn" id="bReset" style="padding:2px 8px;font-size:12.5px">Borrar progreso</button></div>
+    </div>
+  </div>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/tex.js"></script>
+<script src="js/data.js"></script>
+<script src="js/world.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
